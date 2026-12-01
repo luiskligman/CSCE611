@@ -20,7 +20,7 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
     logic [1:0] regsel_EX, 
                 regsel_EX2;
     logic [1:0] pcsrc_EX;
-    logic [2:0] funct3_EX; 
+    logic [2:0] funct3_EX, 
                 funct3_EX2;
     logic [3:0] aluop_EX, 
                 aluop_EX2;
@@ -82,7 +82,7 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
 
     //sign extends immi for alu selection
     assign immi_signext_EX = {{20{immi_EX[11]}}, immi_EX};
-    assign immi_signext_EX2 = {{20{immi_EX[11]}}, immi_EX2};
+    assign immi_signext_EX2 = {{20{immi_EX2[11]}}, immi_EX2};
     
     //assign addr for pc address
     assign branch_addr_EX = PC_EX + {branch_offset_EX[12],branch_offset_EX[12:2]};
@@ -119,20 +119,30 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
     always_ff @(posedge clk) begin
         if (~rst_n) begin
             rd_WB <= 5'd0;
+            rd_WB2 <= 5'd0;
             regwrite_WB <= 1'b0;
+            regwrite_WB2 <= 1'b0;
             regsel_WB <= 2'b0;
+            regsel_WB2 <= 2'b0;
             io0_in_WB <= 18'b0;
             immu_WB <= 20'b0;
+            immu_WB2 <= 20'b0;
             alu_result_WB <= 32'b0;
+            alu_result_WB2 <= 32'b0;
             PC_WB <= 12'd0;
         end else begin
             rd_WB <= rd_EX;
+            rd_WB2 <= rd_EX2;
             regwrite_WB <= regwrite_EX;
+            regwrite_WB2 <= regwrite_EX2;
             regsel_WB <= regsel_EX;
+            regsel_WB2 <= regsel_EX2;
             io0_in_WB <= io0_in;
             immu_WB <= immu_EX;
+            immu_WB2 <= immu_EX2;
             alu_result_WB <= alu_result_EX;
-            PC_WB <= PC_EX + 12'd1;
+            alu_result_WB2 <= alu_result_EX2;
+            PC_WB <= PC_EX + 12'd2;  // skip two instructions
         end
     end
 
@@ -140,6 +150,8 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             io2_out <= 32'd0;
+        end else if (GPIO_we_EX2) begin
+            io2_out <= readdata3_EX;
         end else if (GPIO_we_EX) begin
             io2_out <= readdata1_EX;
         end
@@ -147,6 +159,7 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
 
     //ALU mux
     assign alu_B_EX = alusrc_EX ? immi_signext_EX : readdata2_EX;
+    assign alu_B_EX2 = alusrc_EX2 ? immi_signext_EX2 : readdata4_EX;
 
     //Register file write data mux
     always_comb begin
@@ -154,14 +167,24 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
             2'd0: writedata_WB = {14'b0, io0_in_WB};
             2'd1: writedata_WB = {immu_WB, 12'b0};
             2'd2: writedata_WB = alu_result_WB;
-            2'd3: writedata_WB = {18'b0, PC_WB, 2'b00};
+            2'd3: writedata_WB = {18'b0, PC_WB, 2'b00};  // return address for jal and jalr
             default: writedata_WB = 32'd0;
         endcase
     end
 
+    always_comb begin
+        case (regsel_WB2)
+            2'd0: writedata_WB2 = {14'b0, io0_in_WB};  // csrrw: switches, zero extended to 32 bits
+            2'd1: writedata_WB2 = {immu_WB2, 12'b0};  // lui: immediate in the top 20 bits
+            2'd2: writedata_WB2 = alu_result_WB2;  // everything arithmetic
+            // slot 2 can never hold a jump
+            default: writedata_WB2 = 32'd0;
+        endcase
+    end
+
     //Wiring for decoder
-    instruction_decoder decode (
-        .instruction_EX (instruction_EX),
+    instruction_decoder decode (  // decoder for inst1
+        .instruction_EX (inst1_EX),
         .opcode_EX (opcode_EX),
         .funct7_EX (funct7_EX),
         .rd_EX (rd_EX),
@@ -175,8 +198,24 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
         .jalr_offset_EX(jalr_offset_EX)
     );
 
+    instruction_decoder decode2 (  // decoder for inst2
+        .instruction_EX (inst2_EX),
+        .opcode_EX (opcode_EX2),
+        .funct7_EX (funct7_EX2),
+        .rd_EX (rd_EX2),
+        .rs1_EX (rs1_EX2),
+        .rs2_EX (rs2_EX2),
+        .funct3_EX (funct3_EX2),
+        .immi_EX (immi_EX2),
+        .immu_EX (immu_EX2),
+        // slot 2 never branches, so leave these outputs unconnected
+        .branch_offset_EX(),
+        .jal_offset_EX(),
+        .jalr_offset_EX()
+    );
+
     //Wiring for control unit
-    controlunit control (
+    controlunit control (  // control unit for inst1
         .opcode_EX (opcode_EX),
         .funct7_EX (funct7_EX),
         .funct3_EX (funct3_EX),
@@ -192,16 +231,39 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
         .stall_FETCH(stall_FETCH)
     );
 
+    controlunit control2 (  // control unit for inst2
+        .opcode_EX (opcode_EX2),
+        .funct7_EX (funct7_EX2),
+        .funct3_EX (funct3_EX2),
+        .alusrc_EX (alusrc_EX2),
+        .GPIO_we_EX (GPIO_we_EX2),
+        .regwrite_EX (regwrite_EX2),
+        .regsel_EX (regsel_EX2),
+        .aluop_EX (aluop_EX2),
+        .csr (immi_EX2),
+        .stall_EX(stall_EX),
+        .R_EX(alu_result_EX2),
+        .pcsrc_EX(),
+        .stall_FETCH()
+    );
+
     //Wiring for regfile
     regfile registers (
         .clk (clk),
-        .we (regwrite_WB),
+        .we1 (regwrite_WB),
+        .we2 (regwrite_WB2),
         .readaddr1 (rs1_EX),
         .readaddr2 (rs2_EX),
-        .writeaddr (rd_WB),
-        .writedata (writedata_WB),
+        .readaddr3 (rs1_EX2),
+        .readaddr4 (rs2_EX2),
+        .writeaddr1 (rd_WB),
+        .writeaddr2 (rd_WB2),
+        .writedata1 (writedata_WB),
+        .writedata2 (writedata_WB2),
         .readdata1 (readdata1_EX),
-        .readdata2 (readdata2_EX)
+        .readdata2 (readdata2_EX),
+        .readdata3 (readdata3_EX),
+        .readdata4 (readdata4_EX)
     );
 
     //Wiring for ALU
@@ -211,5 +273,14 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
         .op (aluop_EX),
         .R (alu_result_EX),
         .zero(zero_EX) 
+    );
+
+    //Wiring for ALU
+    alu do_math2 (
+        .A (readdata3_EX),
+        .B (alu_B_EX2),
+        .op (aluop_EX2),
+        .R (alu_result_EX2),
+        .zero(zero_EX2) 
     );
 endmodule

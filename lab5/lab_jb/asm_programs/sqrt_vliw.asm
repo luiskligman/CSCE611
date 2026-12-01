@@ -17,16 +17,16 @@ loop:
 mul x4, x6, x6      # squaring try to see if it fits within input
 mulhu x5, x6, x6    # upper part of square
 
-## fill in the no op here with the add now at the end of the loop
+## move the srli out of the half loop
 bltu x5, x1, keep   # upper part less than input, it fits. Keep
-add x6, x2, x3      # try = guess + step
+srli x3, x3, 1      # multipy step by 0.5  
 
 bne x5, x1, half    # upper part larger, but not equal, half.
 addi x0, x0, 0
 
-## move the srli out of the half loop
+## fill in the no op here with the add now at the end of the loop
 bne x4, x0, half    # if equal, check lower half = 0. If not 0, half. 
-srli x3, x3, 1      # multipy step by 0.5    
+addi x0, x0, 0
 
 keep: 
 addi x2, x6, 0      # try smaller than input
@@ -34,7 +34,7 @@ addi x0, x0, 0
 
 half:
 bne x3, x0, loop    # if not 0, keep going
-addi x0, x0, 0
+add x6, x2, x3      # try = guess + step 
 
 output:
 lui x7, 0x18

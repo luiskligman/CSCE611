@@ -8,32 +8,81 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
     logic [11:0] PC_FETCH; 
     
     //Execution stage variables
-    logic alusrc_EX, GPIO_we_EX, regwrite_EX, zero_EX, stall_EX;
-    logic [1:0] regsel_EX, pcsrc_EX;
-    logic [2:0] funct3_EX;
-    logic [3:0] aluop_EX;
-    logic [4:0] rd_EX, rs1_EX, rs2_EX;
-    logic [6:0] opcode_EX, funct7_EX;
-    logic [11:0] immi_EX, PC_EX, jalr_offset_EX, branch_addr_EX, jal_addr_EX, jalr_addr_EX;
+    logic alusrc_EX, 
+          GPIO_we_EX, 
+          regwrite_EX, 
+          zero_EX, 
+          stall_EX;
+    logic alusrc_EX2, 
+          GPIO_we_EX2, 
+          regwrite_EX2, 
+          zero_EX2;
+    logic [1:0] regsel_EX, 
+                regsel_EX2;
+    logic [1:0] pcsrc_EX;
+    logic [2:0] funct3_EX; 
+                funct3_EX2;
+    logic [3:0] aluop_EX, 
+                aluop_EX2;
+    logic [4:0] rd_EX, 
+                rs1_EX, 
+                rs2_EX, 
+                rd_EX2, 
+                rs1_EX2, 
+                rs2_EX2;
+    logic [6:0] opcode_EX, 
+                funct7_EX, 
+                opcode_EX2, 
+                funct7_EX2;
+    logic [11:0] immi_EX, 
+                 immi_EX2, 
+                 PC_EX, 
+                 jalr_offset_EX, 
+                 branch_addr_EX, 
+                 jal_addr_EX, 
+                 jalr_addr_EX;
     logic [12:0] branch_offset_EX;
-    logic [19:0] immu_EX;
+    logic [19:0] immu_EX, immu_EX2;
     logic [20:0] jal_offset_EX;
-    logic [31:0] readdata1_EX, readdata2_EX, alu_result_EX, immi_signext_EX, alu_B_EX, jalr_target_EX;
+    logic [31:0] inst1_EX, inst2_EX;
+    logic [31:0] readdata1_EX, 
+                 readdata2_EX, 
+                 readdata3_EX, 
+                 readdata4_EX, 
+                 alu_result_EX, 
+                 alu_result_EX2,
+                 immi_signext_EX, 
+                 immi_signext_EX2,
+                 alu_B_EX, 
+                 alu_B_EX2,
+                 jalr_target_EX;
 
     // VLIW
     logic [63:0] instruction_EX;
     
     //Writeback stage variables
-    logic regwrite_WB;
-    logic [1:0] regsel_WB;
-    logic [4:0] rd_WB;
+    logic regwrite_WB,
+          regwrite_WB2;
+    logic [1:0] regsel_WB,
+                regsel_WB2;
+    logic [4:0] rd_WB,
+                rd_WB2;
     logic [11:0] PC_WB;
     logic [17:0] io0_in_WB;
-    logic [19:0] immu_WB;
-    logic [31:0] writedata_WB, alu_result_WB;
+    logic [19:0] immu_WB,
+                 immu_WB2;
+    logic [31:0] writedata_WB,
+                 writedata_WB2, 
+                 alu_result_WB,
+                 alu_result_WB2;
+
+    // split the word
+    assign inst1_EX = instruction_EX[63:32];  // first instruction
+    assign inst2_EX = instruction_EX[31:0];  // second instruction
 
     //sign extends immi for alu selection
     assign immi_signext_EX = {{20{immi_EX[11]}}, immi_EX};
+    assign immi_signext_EX2 = {{20{immi_EX[11]}}, immi_EX2};
     
     //assign addr for pc address
     assign branch_addr_EX = PC_EX + {branch_offset_EX[12],branch_offset_EX[12:2]};

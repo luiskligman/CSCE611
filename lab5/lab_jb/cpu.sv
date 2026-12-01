@@ -1,6 +1,6 @@
 module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output logic [31:0] io2_out);
     //get program from memory
-    logic [31:0] inst_ram [4095:0];
+    logic [63:0] inst_ram [4095:0];
     initial $readmemh("instmem.dat",inst_ram);
 
     //Fetch stage variables
@@ -18,7 +18,10 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
     logic [12:0] branch_offset_EX;
     logic [19:0] immu_EX;
     logic [20:0] jal_offset_EX;
-    logic [31:0] instruction_EX, readdata1_EX, readdata2_EX, alu_result_EX, immi_signext_EX, alu_B_EX, jalr_target_EX;
+    logic [31:0] readdata1_EX, readdata2_EX, alu_result_EX, immi_signext_EX, alu_B_EX, jalr_target_EX;
+
+    // VLIW
+    logic [63:0] instruction_EX;
     
     //Writeback stage variables
     logic regwrite_WB;
@@ -43,23 +46,23 @@ module cpu(input logic clk, input logic rst_n, input logic [17:0] io0_in, output
         if (~rst_n) begin
             PC_FETCH <= 12'd0;
             PC_EX <= 12'd0;
-            instruction_EX <= 32'd0;
+            instruction_EX <= 64'd0;
             stall_EX <= 1'b0;
         end else begin
             PC_EX <= PC_FETCH;
             stall_EX <= stall_FETCH;
            
             case (pcsrc_EX)
-                2'b00: PC_FETCH <= PC_FETCH + 12'd1;
+                2'b00: PC_FETCH <= PC_FETCH + 12'd2;
                 2'b01: PC_FETCH <= branch_addr_EX;
                 2'b10: PC_FETCH <= jal_addr_EX;
                 2'b11: PC_FETCH <= jalr_addr_EX;
             endcase
 
             if (stall_FETCH)
-                instruction_EX <= 32'd0;
+                instruction_EX <= 64'd0;
             else
-                instruction_EX <= inst_ram[PC_FETCH];
+                instruction_EX <= inst_ram[PC_FETCH[11:1]];
         end
     end
 

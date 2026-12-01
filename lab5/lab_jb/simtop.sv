@@ -7,7 +7,7 @@ module simtop;
 
 	logic clk;
 	logic [6:0] HEX0,HEX1,HEX2,HEX3,HEX4,HEX5,HEX6,HEX7;
-	logic [3:0] KEY;
+	logic [3:0] KEY;  // the four push buttons
 	logic [17:0] SW;
 
 	integer errors;
@@ -184,6 +184,18 @@ module simtop;
 			$fatal(1, "FAIL: CPU test completed with %0d errors.", errors);
 
 		$finish;
+	end
+
+	// cycle counter: prints num cycles each time the program writes the HEX displays
+	integer cycles;
+	always_ff @(posedge clk) begin
+		if (!KEY[0])
+			cycle <= 0;
+		else begin
+			cycles <= cycles + 1;
+			if (dut.cpu.GPIO_we_EX || dut.cpu.GPIO_we_EX2)
+				$display("HEX write at cycle %0d", cycles);
+		end
 	end
 
 endmodule
